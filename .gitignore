@@ -1,2 +1,9 @@
 node_modules/
 dist/
+.venv/
+*.pkl
+*.pyc
+__pycache__/
+ml_training/models/
+.env.local
+ml_training/*.csv

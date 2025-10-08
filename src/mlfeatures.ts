@@ -2,6 +2,7 @@ import type { OrderBookSnapshot } from './types'
 
 export interface MLFeatures {
     timestamp: number
+    midPrice: number
     // book features
     imbalance: number
     depthImbalance5: number
@@ -83,6 +84,7 @@ export class MLFeatureBuilder {
         
         return {
             timestamp,
+            midPrice: mid,
             imbalance,
             depthImbalance5,
             depthImbalance10,
@@ -116,40 +118,54 @@ export class MLFeatureBuilder {
         return Math.sqrt(variance)
     }
     
-    // simple logistic-style prediction based on heuristics
-    // real ml would train on historical data, this is a demo baseline
-    predictDirection(features: MLFeatures): PredictionSignal {
+    predictDirection(features: MLFeatures, horizonSeconds = 5): PredictionSignal & { horizonSeconds: number; expectedReturnBps: number } {
         let score = 0
-        
+
         // strong imbalance signals direction
         if (features.depthImbalance5 > 0.3) score += 2
         if (features.depthImbalance5 < -0.3) score -= 2
-        
+
         // imbalance increasing suggests continuation
         if (features.imbalanceDelta > 0.1) score += 1
         if (features.imbalanceDelta < -0.1) score -= 1
-        
+
         // widening spread suggests uncertainty/reversal
         if (features.spreadDelta > 1) score -= 0.5
-        
-        // bid slope steepness
+
+        // bid/ask slope
         if (features.bidSlope > 0) score += 0.5
         if (features.askSlope > 0) score -= 0.5
-        
-        // volatility dampens confidence
+
+        // volatility dampens prospective movement (higher vol -> lower confident magnitude)
         const volFactor = Math.max(0.1, 1 - features.imbalanceVol / 2)
         score *= volFactor
-        
-        const direction: 'up' | 'down' | 'neutral' = 
-            score > 0.5 ? 'up' : score < -0.5 ? 'down' : 'neutral'
-        const confidence = Math.min(Math.abs(score) / 3, 1)
-        
+
+        // map score to direction
+        const direction: 'up' | 'down' | 'neutral' = score > 0.5 ? 'up' : score < -0.5 ? 'down' : 'neutral'
+
+        // confidence maps score magnitude through a smooth sigmoid-like mapping to [0,1]
+        const raw = Math.abs(score)
+        const confidence = Math.tanh(raw / 2) // gentle mapping, saturates at 1
+
+        // conservative estimate 
+        const baseFactor = 6 // scaling constant to convert score->bps (tunable)
+        const horizonFactor = Math.log1p(Math.max(1, horizonSeconds))
+        const volAdjust = Math.max(0.1, 1 - features.imbalanceVol / 3)
+        const expectedReturnBps = score * baseFactor * horizonFactor * volAdjust
+
         return {
             timestamp: features.timestamp,
             direction,
-            confidence,
-            features
+            confidence: Math.max(0, Math.min(1, confidence)),
+            features,
+            horizonSeconds,
+            expectedReturnBps
         }
+    }
+
+    // convenience: predict multiple horizons at once (useful for UI summaries)
+    predictMultipleHorizons(features: MLFeatures, horizons: number[] = [1, 5, 30]) {
+        return horizons.map(h => this.predictDirection(features, h))
     }
     
     getHistory(): MLFeatures[] {
@@ -158,7 +174,7 @@ export class MLFeatureBuilder {
     
     exportCSV(): string {
         const headers = [
-            'timestamp', 'imbalance', 'depthImbalance5', 'depthImbalance10',
+            'timestamp', 'midPrice', 'imbalance', 'depthImbalance5', 'depthImbalance10',
             'spreadBps', 'bidSlope', 'askSlope', 'topBidSize', 'topAskSize',
             'totalBidDepth', 'totalAskDepth', 'spreadVol', 'imbalanceVol',
             'priceVol', 'imbalanceDelta', 'spreadDelta'
@@ -166,6 +182,7 @@ export class MLFeatureBuilder {
         
         const rows = this.history.map(f => [
             f.timestamp,
+            f.midPrice.toFixed(6),
             f.imbalance.toFixed(4),
             f.depthImbalance5.toFixed(4),
             f.depthImbalance10.toFixed(4),

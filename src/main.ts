@@ -22,11 +22,13 @@ let autoRotate = false
 let isReplayMode = false
 let currentExchange: Exchange = 'coinbase'
 let historicalBuffer: OrderBookSnapshot[] = []
-const maxBufferSize = 600 // 10 minutes at 1 update per second
+const maxBufferSize = 600
 let updatesThisSecond = 0
 let lastUpdatesTick = Date.now()
 const updatesPerSecEl = () => document.getElementById('updates-per-sec')
 const exchangeBadgeEl = () => document.getElementById('exchange-badge')
+const ML_SERVER_URL = import.meta.env.VITE_ML_SERVER_URL || ''
+let useMLServer = !!ML_SERVER_URL
 
 function canonicalizeSnapshot(raw: any) {
     // ensure bids/asks arrays, numeric prices/quantities, sorted and truncated to visualizer max
@@ -100,8 +102,23 @@ function init(): void {
         const features = mlFeatureBuilder.extractFeatures(canonical)
         if (features) {
             mlFeatureBuilder.addFeatures(features)
-            const prediction = mlFeatureBuilder.predictDirection(features)
-            updateMLPrediction(prediction)
+            
+            if (useMLServer) {
+                fetchMLPrediction(features).then(serverPrediction => {
+                    if (serverPrediction) {
+                        updateMLPrediction([serverPrediction])
+                    } else {
+                        const multi = mlFeatureBuilder.predictMultipleHorizons(features, [1, 5, 30])
+                        updateMLPrediction(multi)
+                    }
+                }).catch(() => {
+                    const multi = mlFeatureBuilder.predictMultipleHorizons(features, [1, 5, 30])
+                    updateMLPrediction(multi)
+                })
+            } else {
+                const multi = mlFeatureBuilder.predictMultipleHorizons(features, [1, 5, 30])
+                updateMLPrediction(multi)
+            }
         }
         
         // store in historical buffer for custom replay
@@ -400,23 +417,97 @@ function updateAnalytics(): void {
     }
 }
 
+async function fetchMLPrediction(features: any): Promise<any> {
+    try {
+        const featureObj: any = {}
+        const keys = ['imbalance', 'depthImbalance5', 'depthImbalance10', 'spreadBps', 
+                      'bidSlope', 'askSlope', 'topBidSize', 'topAskSize', 
+                      'totalBidDepth', 'totalAskDepth', 'spreadVol', 'imbalanceVol', 
+                      'priceVol', 'imbalanceDelta', 'spreadDelta']
+        
+        keys.forEach(k => {
+            if (features[k] !== undefined) {
+                featureObj[k] = features[k]
+            }
+        })
+        
+        const response = await fetch(`${ML_SERVER_URL}/predict`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ features: featureObj })
+        })
+        
+        if (!response.ok) return null
+        
+        const data = await response.json()
+        if (data.predictions && data.predictions.length > 0) {
+            const pred = data.predictions[0]
+            return {
+                direction: pred.direction,
+                confidence: pred.confidence || 0.5,
+                expectedReturnBps: pred.expectedReturnBps || 0,
+                horizonSeconds: 5
+            }
+        }
+        return null
+    } catch (err) {
+        return null
+    }
+}
+
 function updateMLPrediction(prediction: any): void {
     const directionEl = document.getElementById('ml-direction')
     const confidenceEl = document.getElementById('ml-confidence')
-    
+
+    // support either a single prediction or an array of horizon predictions
+    const preds = Array.isArray(prediction) ? prediction : [prediction]
+    if (preds.length === 0) return
+
+    // derive a consensus: majority of non-neutral predictions weighted by confidence
+    const weighted = preds.reduce((acc: any, p: any) => {
+        acc.score += (p.direction === 'up' ? 1 : p.direction === 'down' ? -1 : 0) * p.confidence
+        acc.confidence += p.confidence
+        return acc
+    }, { score: 0, confidence: 0 })
+
+    const consensusDir = weighted.score > 0.05 ? 'UP' : weighted.score < -0.05 ? 'DOWN' : 'NEUTRAL'
+
+    // build summary string with horizon returns (show sign + one decimal bps)
+    const horizonParts = preds.map((p: any) => {
+        const bps = p.expectedReturnBps || 0
+        const sign = bps > 0 ? '+' : ''
+        return `${p.horizonSeconds}s:${sign}${bps.toFixed(2)}bps`
+    })
+
+    const overallConfidence = Math.min(1, weighted.confidence / preds.length || preds[0].confidence || 0)
+
     if (directionEl) {
-        directionEl.textContent = prediction.direction.toUpperCase()
-        if (prediction.direction === 'up') {
+        directionEl.textContent = consensusDir
+        if (consensusDir === 'UP') {
             directionEl.style.color = '#00ff88'
-        } else if (prediction.direction === 'down') {
+        } else if (consensusDir === 'DOWN') {
             directionEl.style.color = '#ff4444'
         } else {
             directionEl.style.color = '#ffff00'
         }
+        // also show the horizon summary in a small subtitle if available
+        directionEl.title = horizonParts.join(', ')
     }
-    
+
     if (confidenceEl) {
-        confidenceEl.textContent = `${(prediction.confidence * 100).toFixed(1)}%`
+        confidenceEl.textContent = `${(overallConfidence * 100).toFixed(0)}%`
+    }
+
+    const horizonEl = document.getElementById('ml-horizon')
+    if (horizonEl) {
+        // try to display a concise horizon summary
+        const horizons = preds.map((p: any) => p.horizonSeconds || 0).filter((h: number) => h > 0)
+        if (horizons.length > 0) {
+            const unique = Array.from(new Set(horizons)).sort((a: number, b: number) => a - b)
+            horizonEl.textContent = `${unique.join('/')}s`
+        } else {
+            horizonEl.textContent = ''
+        }
     }
 }
 

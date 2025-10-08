@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Orderbook Visualizer</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #000;
+            font-family: 'IBM Plex Mono', 'Courier New', monospace;
+            overflow: hidden;
+            color: #0f0;
+            font-size: 11px;
+            line-height: 1.4;
+        }
+        
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+        
+        .terminal-panel {
+            position: absolute;
+            background: rgba(0, 20, 0, 0.95);
+            border: 2px solid #0f0;
+            box-shadow: 0 0 20px rgba(0, 255, 0, 0.3), inset 0 0 10px rgba(0, 255, 0, 0.1);
+            z-index: 100;
+            font-size: 10px;
+        }
+        
+        .terminal-header {
+            background: #0f0;
+            color: #000;
+            padding: 4px 8px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            border-bottom: 2px solid #0f0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .terminal-body {
+            padding: 8px;
+        }
+        
+        #info {
+            top: 10px;
+            left: 10px;
+            width: 320px;
+        }
+        
+        #analytics {
+            top: 10px;
+            right: 10px;
+            width: 280px;
+            border-color: #00ffff;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.3), inset 0 0 10px rgba(0, 255, 255, 0.1);
+        }
+        
+        #analytics .terminal-header {
+            background: #00ffff;
+            border-bottom-color: #00ffff;
+        }
+        
+        #controls {
+            bottom: 10px;
+            left: 10px;
+            width: 520px;
+        }
+        
+        #views {
+            bottom: 10px;
+            right: 10px;
+            width: 380px;
+            border-color: #ff0;
+            box-shadow: 0 0 20px rgba(255, 255, 0, 0.3), inset 0 0 10px rgba(255, 255, 0, 0.1);
+        }
+        
+        #views .terminal-header {
+            background: #ff0;
+            border-bottom-color: #ff0;
+        }
+        
+        .stat-row {
+            display: flex;
+            justify-content: space-between;
+            margin: 2px 0;
+            padding: 2px 0;
+            border-bottom: 1px solid rgba(0, 255, 0, 0.1);
+        }
+        
+        .stat-row:last-child {
+            border-bottom: none;
+        }
+        
+        .label {
+            color: #0f0;
+            opacity: 0.7;
+            text-transform: uppercase;
+            font-size: 9px;
+            letter-spacing: 0.5px;
+        }
+        
+        .value {
+            color: #0f0;
+            font-weight: 500;
+            text-align: right;
+            font-family: 'IBM Plex Mono', monospace;
+        }
+        
+        .bid {
+            color: #00ff88;
+        }
+        
+        .ask {
+            color: #ff4444;
+        }
+        
+        button {
+            background: #000;
+            border: 1px solid #0f0;
+            color: #0f0;
+            padding: 4px 8px;
+            margin: 2px 2px 0 0;
+            cursor: pointer;
+            font-family: 'IBM Plex Mono', inherit;
+            font-size: 9px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            transition: all 0.1s;
+            box-shadow: 0 0 5px rgba(0, 255, 0, 0.2);
+        }
+        
+        button:hover {
+            background: #0f0;
+            color: #000;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+        
+        button:active {
+            transform: scale(0.98);
+        }
+        
+        .panel-section {
+            margin: 8px 0;
+            padding: 6px 0;
+            border-top: 1px solid rgba(0, 255, 0, 0.2);
+        }
+        
+        .panel-section:first-child {
+            border-top: none;
+            margin-top: 0;
+        }
+        
+        .section-label {
+            font-weight: 700;
+            margin-bottom: 4px;
+            color: #0f0;
+            opacity: 0.8;
+            font-size: 9px;
+            letter-spacing: 1px;
+        }
+        
+        select, input[type="text"] {
+            background: #000;
+            border: 1px solid #0f0;
+            color: #0f0;
+            padding: 4px;
+            font-family: 'IBM Plex Mono', inherit;
+            font-size: 9px;
+            width: 100%;
+            margin: 2px 0;
+            box-shadow: inset 0 0 5px rgba(0, 255, 0, 0.1);
+        }
+        
+        input[type="datetime-local"] {
+            background: #000;
+            border: 1px solid #0f0;
+            color: #0f0;
+            padding: 4px;
+            font-family: 'IBM Plex Mono', inherit;
+            font-size: 9px;
+            width: 100%;
+            margin: 2px 0;
+            box-shadow: inset 0 0 5px rgba(0, 255, 0, 0.1);
+            color-scheme: dark;
+        }
+        
+        input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+            filter: invert(1);
+        }
+        
+        input[type="range"] {
+            width: 100%;
+            margin: 4px 0;
+        }
+        
+        #event-log {
+            position: absolute;
+            top: 10px;
+            left: 340px;
+            background: rgba(20, 0, 20, 0.95);
+            border: 2px solid #f0f;
+            box-shadow: 0 0 20px rgba(255, 0, 255, 0.3), inset 0 0 10px rgba(255, 0, 255, 0.1);
+            font-size: 9px;
+            z-index: 100;
+            width: 480px;
+            height: 340px;
+            overflow-y: auto;
+            display: none;
+        }
+        
+        #event-log.visible {
+            display: block;
+        }
+        
+        #event-log .terminal-header {
+            background: #f0f;
+            border-bottom-color: #f0f;
+        }
+        
+        .log-entry {
+            margin: 1px 0;
+            padding: 2px 4px;
+            border-left: 3px solid #666;
+            font-size: 9px;
+            font-family: 'IBM Plex Mono', monospace;
+        }
+        
+        .log-info {
+            color: #0f0;
+            border-left-color: #0f0;
+        }
+        
+        .log-warn {
+            color: #ff0;
+            border-left-color: #ff0;
+        }
+        
+        .log-error {
+            color: #f00;
+            border-left-color: #f00;
+        }
+        
+        .log-trade {
+            color: #0ff;
+            border-left-color: #0ff;
+        }
+        
+        .log-event {
+            color: #f0f;
+            border-left-color: #f0f;
+        }
+        
+        .grid-layout {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+        }
+        
+        .status-indicator {
+            display: inline-block;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            margin-right: 4px;
+            animation: pulse 2s infinite;
+        }
+        
+        .status-active {
+            background: #0f0;
+            box-shadow: 0 0 4px #0f0;
+        }
+        
+        .status-warning {
+            background: #ff0;
+            box-shadow: 0 0 4px #ff0;
+        }
+        
+        .status-error {
+            background: #f00;
+            box-shadow: 0 0 4px #f00;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .scanline {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                to bottom,
+                transparent 50%,
+                rgba(0, 255, 0, 0.02) 51%
+            );
+            background-size: 100% 4px;
+            pointer-events: none;
+            z-index: 9999;
+            animation: scan 8s linear infinite;
+        }
+        
+        @keyframes scan {
+            0% { transform: translateY(0); }
+            100% { transform: translateY(4px); }
+        }
+        
+        .alert-box {
+            background: rgba(255, 0, 0, 0.1);
+            border: 1px solid #f00;
+            color: #f00;
+            padding: 4px 6px;
+            margin: 4px 0;
+            font-size: 9px;
+            animation: blink 1s infinite;
+        }
+        
+        @keyframes blink {
+            0%, 50%, 100% { opacity: 1; }
+            25%, 75% { opacity: 0.5; }
+        }
+        
+        .data-grid {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 2px 8px;
+            font-size: 9px;
+        }
+        
+        .kbd-hint {
+            font-size: 8px;
+            color: #0f0;
+            opacity: 0.5;
+            margin-top: 4px;
+            padding: 4px;
+            border-top: 1px solid rgba(0, 255, 0, 0.2);
+            text-align: center;
+        }
+        
+        /* mobile responsive */
+        @media (max-width: 768px) {
+            .terminal-panel {
+                font-size: 8px;
+            }
+            
+            #info {
+                top: 5px;
+                left: 5px;
+                width: calc(50% - 10px);
+            }
+            
+            #analytics {
+                top: 5px;
+                right: 5px;
+                width: calc(50% - 10px);
+            }
+            
+            #controls {
+                bottom: 5px;
+                left: 5px;
+                width: calc(100% - 10px);
+            }
+            
+            #views {
+                display: none;
+            }
+            
+            #event-log {
+                display: none !important;
+            }
+            
+            .stat-row {
+                font-size: 8px;
+            }
+            
+            .terminal-header {
+                padding: 3px 5px;
+                font-size: 8px;
+            }
+            
+            .terminal-body {
+                padding: 5px;
+            }
+            
+            button {
+                padding: 3px 6px;
+                font-size: 7px;
+                margin: 1px;
+            }
+            
+            select, input[type="text"] {
+                padding: 3px;
+                font-size: 8px;
+            }
+            
+            .grid-layout {
+                grid-template-columns: 1fr 1fr;
+                gap: 2px;
+            }
+            
+            .kbd-hint {
+                display: none;
+            }
+        }
+        
+        @media (max-width: 480px) {
+            .terminal-panel {
+                font-size: 7px;
+            }
+            
+            #info, #analytics {
+                width: calc(100% - 10px);
+            }
+            
+            #analytics {
+                top: auto;
+                bottom: 180px;
+                right: 5px;
+                left: 5px;
+            }
+            
+            #controls {
+                max-height: 170px;
+                overflow-y: auto;
+            }
+            
+            .stat-row {
+                margin: 1px 0;
+                padding: 1px 0;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="scanline"></div>
+    <div id="canvas-container"></div>
+    <div class="scanline"></div>
+    <div id="canvas-container"></div>
+    
+    <div id="info" class="terminal-panel">
+        <div class="terminal-header">
+            <span>◆ DEPTH MONITOR</span>
+            <span id="connection-status" class="status-indicator status-active"></span>
+        </div>
+        <div class="terminal-body">
+            <div class="stat-row">
+                <span class="label">symbol</span>
+                <span class="value" id="symbol">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">price</span>
+                <span class="value" id="price">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">spread</span>
+                <span class="value" id="spread">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label bid">best bid</span>
+                <span class="value bid" id="best-bid">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label ask">best ask</span>
+                <span class="value ask" id="best-ask">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">bid vol</span>
+                <span class="value bid" id="bid-vol">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">ask vol</span>
+                <span class="value ask" id="ask-vol">---</span>
+            </div>
+            <div class="panel-section">
+                <div class="stat-row">
+                    <span class="label">updates</span>
+                    <span class="value" id="updates">0</span>
+                </div>
+                <div class="stat-row">
+                    <span class="label">rate</span>
+                    <span class="value" id="updates-per-sec">0 /s</span>
+                </div>
+                <div class="stat-row">
+                    <span class="label">feed</span>
+                    <span class="value" id="exchange-badge">---</span>
+                </div>
+            </div>
+            <div class="panel-section">
+                <div class="stat-row">
+                    <span class="label">fps</span>
+                    <span class="value" id="fps">---</span>
+                </div>
+            </div>
+            <div class="kbd-hint">WASD: move | Q/E/SHIFT/SPACE: up/down | drag: rotate</div>
+        </div>
+    </div>
+    
+    <div id="analytics" class="terminal-panel">
+        <div class="terminal-header">
+            <span>◆ ANALYTICS</span>
+        </div>
+        <div class="terminal-body">
+            <div class="stat-row">
+                <span class="label">avg spread</span>
+                <span class="value" id="avg-spread">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">imbalance</span>
+                <span class="value" id="imbalance">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">liquidity</span>
+                <span class="value" id="liquidity-score">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">volatility</span>
+                <span class="value" id="volatility">---</span>
+            </div>
+            <div class="stat-row">
+                <span class="label">spoofing</span>
+                <span class="value" id="spoofing-alerts">---</span>
+            </div>
+            <div class="panel-section">
+                <div class="section-label">[ ML PREDICTION ]</div>
+                <div class="stat-row">
+                    <span class="label">direction</span>
+                    <span class="value" id="ml-direction">---</span>
+                </div>
+                <div class="stat-row">
+                    <span class="label">confidence</span>
+                    <span class="value" id="ml-confidence">---</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="event-log" class="terminal-panel">
+        <div class="terminal-header">
+            <span>◆ EVENT LOG</span>
+        </div>
+        <div class="terminal-body" id="log-content"></div>
+    </div>
+    
+    <div id="controls" class="terminal-panel">
+        <div class="terminal-header">
+            <span>◆ CONTROL PANEL</span>
+            <span id="mode-indicator">LIVE</span>
+        </div>
+        <div class="terminal-body">
+            <button id="mode-toggle">SWITCH TO REPLAY</button>
+            
+            <div id="live-controls">
+                <div class="panel-section">
+                    <div class="section-label">[ DATA FEED ]</div>
+                    <div class="grid-layout">
+                        <div>
+                            <label style="font-size:8px; opacity:0.7;">EXCHANGE</label>
+                            <select id="exchange-select">
+                                <option value="coinbase">COINBASE</option>
+                                <option value="kraken">KRAKEN</option>
+                                <option value="binance_us">BINANCE.US</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size:8px; opacity:0.7;">SYMBOL</label>
+                            <select id="symbol-select">
+                                <option value="BTC-USD">BTC-USD</option>
+                                <option value="ETH-USD">ETH-USD</option>
+                                <option value="SOL-USD">SOL-USD</option>
+                                <option value="AVAX-USD">AVAX-USD</option>
+                                <option value="custom">CUSTOM...</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="custom-pair-input" style="display: none; margin-top:4px;">
+                        <input type="text" id="custom-pair" placeholder="BTC-USD">
+                        <button id="apply-custom-pair" style="width:100%; margin-top:2px;">APPLY</button>
+                    </div>
+                </div>
+                <div class="panel-section">
+                    <div class="section-label">[ ACTIONS ]</div>
+                    <div class="grid-layout">
+                        <button id="toggle-connection">CONNECT</button>
+                        <button id="toggle-rotation">AUTO ROTATE</button>
+                        <button id="reset-view">RESET VIEW</button>
+                        <button id="export-data">EXPORT CSV</button>
+                    </div>
+                    <div style="display:flex; gap:6px; margin-top:6px;">
+                        <button id="invert-x-main">LR NORMAL</button>
+                        <button id="invert-y-main">UD NORMAL</button>
+                    </div>
+                    <button id="create-replay" style="width:100%; margin-top:4px;">SAVE REPLAY (10MIN)</button>
+                </div>
+                <div class="panel-section">
+                    <div class="section-label">[ ML & ANALYSIS ]</div>
+                    <div class="grid-layout">
+                        <button id="export-ml-features">EXPORT FEATURES</button>
+                        <button id="export-correlations">CORRELATIONS</button>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="replay-controls" style="display: none;">
+                <div class="panel-section">
+                    <div class="section-label">[ EVENT SELECT ]</div>
+                    <select id="event-select"></select>
+                </div>
+                <div class="panel-section">
+                    <div class="section-label">[ HISTORICAL DATA ]</div>
+                    <label style="font-size:8px; opacity:0.7;">TIME RANGE</label>
+                    <select id="historical-range">
+                        <option value="hour">LAST HOUR</option>
+                        <option value="day">LAST DAY</option>
+                        <option value="week">LAST WEEK</option>
+                        <option value="custom">CUSTOM DATES...</option>
+                    </select>
+                    <div id="custom-date-inputs" style="display: none; margin-top: 4px;">
+                        <label style="font-size:8px; opacity:0.7;">START</label>
+                        <input type="datetime-local" id="start-date" style="width:100%;">
+                        <label style="font-size:8px; opacity:0.7; margin-top:2px;">END</label>
+                        <input type="datetime-local" id="end-date" style="width:100%;">
+                    </div>
+                    <button id="load-historical" style="width:100%; margin-top:4px;">LOAD HISTORICAL</button>
+                </div>
+                <div class="panel-section">
+                    <div class="section-label">[ PLAYBACK ]</div>
+                    <label style="font-size:8px; opacity:0.7;">SPEED</label>
+                    <select id="replay-speed">
+                        <option value="0.5">0.5X</option>
+                        <option value="1" selected>1X</option>
+                        <option value="2">2X</option>
+                        <option value="5">5X</option>
+                        <option value="10">10X</option>
+                    </select>
+                    <div style="margin:6px 0;">
+                        <input type="range" id="replay-slider" min="0" max="100" value="0">
+                        <span id="replay-progress" style="font-size:9px; color:#0f0;">0%</span>
+                    </div>
+                    <div class="grid-layout">
+                        <button id="replay-play">PLAY</button>
+                        <button id="replay-reset">RESET</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div id="views" class="terminal-panel">
+        <div class="terminal-header">
+            <span>◆ VISUAL CONFIG</span>
+        </div>
+        <div class="terminal-body">
+            <div class="panel-section">
+                <div class="section-label">[ CAMERA PRESETS ]</div>
+                <div class="grid-layout">
+                    <button class="view-btn" data-view="default">DEFAULT</button>
+                    <button class="view-btn" data-view="top">TOP DOWN</button>
+                    <button class="view-btn" data-view="side">SIDE</button>
+                    <button class="view-btn" data-view="cinematic">CINEMATIC</button>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <div class="section-label">[ OVERLAYS ]</div>
+                <div class="grid-layout">
+                    <button id="toggle-heatmap">HEATMAP ON</button>
+                    <button id="toggle-volume-profile">VOL PROFILE ON</button>
+                    <button id="toggle-audio">AUDIO OFF</button>
+                    <button id="toggle-log">LOG OFF</button>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <div class="section-label">[ HEATMAP TUNING ]</div>
+                <label style="font-size:8px; opacity:0.7;">INTENSITY</label>
+                <div style="display:flex; align-items:center; gap:4px;">
+                    <input id="heatmap-intensity" type="range" min="1" max="20" value="8" style="flex:1;">
+                    <span id="heatmap-intensity-val" style="width:24px; text-align:right; font-size:9px;">8</span>
+                </div>
+                <label style="font-size:8px; opacity:0.7; margin-top:4px;">DECAY</label>
+                <div style="display:flex; align-items:center; gap:4px;">
+                    <input id="heatmap-decay" type="range" min="90" max="999" value="980" style="flex:1;">
+                    <span id="heatmap-decay-val" style="width:36px; text-align:right; font-size:9px;">0.980</span>
+                </div>
+            </div>
+            
+            <div class="panel-section">
+                <div class="section-label">[ INPUT ]</div>
+                <label style="font-size:8px; opacity:0.7;">SENSITIVITY</label>
+                <div style="display:flex; align-items:center; gap:4px;">
+                    <input id="drag-sensitivity" type="range" min="0.2" max="3" step="0.1" value="1.0" style="flex:1;">
+                    <span id="drag-sensitivity-val" style="width:36px; text-align:right; font-size:9px;">1.0</span>
+                </div>
+                <div style="display:flex; gap:6px; margin-top:6px;">
+                    <button id="invert-x-btn">LR NORMAL</button>
+                    <button id="invert-y-btn">UD NORMAL</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
